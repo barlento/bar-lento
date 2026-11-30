@@ -38,6 +38,7 @@ function nyInstant(dateISO, hh, mm) { // approximate: use offset -4 (EDT) — en
 }
 process.env.AI_FAKE = process.env.AI_FAKE || "1"; // the assistant answers with canned text (no Anthropic key needed in the suites)
 process.env.BACKFILL_UNTIL = process.env.BACKFILL_UNTIL || "2099-12-31";
+process.env.MIGRATIONS_PEOPLE_OFF = process.env.MIGRATIONS_PEOPLE_OFF || "1"; // the fake bar keeps its own staff: one-time people migrations for the real bar (Chiara, Rachel) are skipped here
 process.env.BACKFILL_AUTO_WEEKS = process.env.BACKFILL_AUTO_WEEKS || "60"; // the fake late-August clock-ins must stay inside the automatic run, whatever today is // the fake bar is always "before launch": the import rule stays testable
 const seed = JSON.parse(fs.readFileSync(path.join(ROOT, "data.json"), "utf8"));
 // GUIDE_STAFF=1 → invented names for the welcome-guide screenshots (never real staff names in the PDF)

@@ -144,6 +144,28 @@ async function migrationSalariedAppClock(doc) {
   return next;
 }
 
+// Owner 2026-11-30 ("gli orari ora li farà mia moglie insieme alla floor manager: Chiara Tinazzi deve avere tutti gli accessi, Rachel
+// Reyes anche ma con meno accessi; Marta lasciala per ora"): one-time, Chiara joins the staff by hand as Owner (she is not in Toast;
+// owner = every tool, View as, promotions, reports, no documents to sign) and Rachel, already on staff from Toast as a Server, becomes
+// Management (full manager tools, no owner-only extras). Both go in deptManual so a Toast job title never changes them back.
+// The fake devserver skips it (MIGRATIONS_PEOPLE_OFF): the suites keep their own staff; the function is exported for its in-process check.
+async function migrationChiaraRachel(doc) {
+  if (!store.hasStorage() || process.env.MIGRATIONS_PEOPLE_OFF) return doc;
+  const FLAG = "barlento:migr:2026-11-30-chiara-rachel";
+  if (await store._redis("GET", FLAG).catch(() => null)) return doc;
+  await store._redis("SET", FLAG, new Date().toISOString()).catch(() => {});
+  const data = JSON.parse(JSON.stringify(doc.data)); data.dept = data.dept || {}; data.deptManual = Array.isArray(data.deptManual) ? data.deptManual : []; const lines = [];
+  if (!(data.staff || []).includes("Chiara")) { data.staff = (data.staff || []).concat(["Chiara"]); lines.push("Chiara added to the staff as Owner (plans the schedule with the floor manager; owner's decision)"); }
+  if (data.dept.Chiara !== "owner") { data.dept.Chiara = "owner"; if (!lines.length) lines.push("Chiara is now Owner (owner's decision)"); }
+  if (!data.deptManual.includes("Chiara")) data.deptManual.push("Chiara");
+  if ((data.staff || []).includes("Rachel") && data.dept.Rachel !== "management") { data.dept.Rachel = "management"; if (!data.deptManual.includes("Rachel")) data.deptManual.push("Rachel"); lines.push("Rachel is now Management (floor manager; owner's decision)"); }
+  if (!lines.length) return doc;
+  const next = { version: (doc.version || 0) + 1, data: store.normalizeData(data), updatedAt: doc.updatedAt };
+  await store.saveSchedule(next);
+  await store.appendLog({ at: new Date().toISOString(), version: next.version, changes: lines }).catch(() => {});
+  return next;
+}
+
 module.exports = async (req, res) => {
   try {
     if (req.method === "GET") {
@@ -159,7 +181,8 @@ module.exports = async (req, res) => {
       const docL = await migrationSalariedAppClock(docT).catch(() => docT);
       const docX = await migrationExtraLuis(docL).catch(() => docL);
       const docMA = await migrationMartaAppOnly(docX).catch(() => docX);
-      const doc = await migrationSalaried(docMA).catch(() => docMA);
+      const docSa = await migrationSalaried(docMA).catch(() => docMA);
+      const doc = await migrationChiaraRachel(docSa).catch(() => docSa);
       // Past weeks follow Toast by themselves (real clock-ins replace the plan; last 8 weeks, every 6 h).
       const doc1 = await backfill.auto(doc, doc0.updatedAt).catch(() => doc);
       // A signed-in device polling = that person has the app open: note it for the manager's live Staff list.
@@ -253,3 +276,4 @@ module.exports = async (req, res) => {
     return send(res, 500, { error: "server_error", detail: String(err && err.message || err) });
   }
 };
+module.exports.migrationChiaraRachel = migrationChiaraRachel; // for the in-process check in tools/tests/salaried.test.js

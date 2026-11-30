@@ -88,6 +88,18 @@ const clearOverlays = (p) => p.evaluate(() => { document.querySelectorAll(".over
   r = await j("/api/data"); data = JSON.parse(JSON.stringify(r.j.data)); data.salaried = (data.salaried || []).filter((n) => n !== "Pietro");
   p = await j("/api/data", { method: "POST", headers: M, body: JSON.stringify({ version: r.j.version, data }) }); console.log("12e Pietro hourly again:", p.s); if (p.s !== 200) errors.push("could not set Pietro hourly again");
 
+  // 12f. in-process: the one-time migration for the real bar (Chiara = Owner by hand, Rachel = Management), idempotent, flag-guarded
+  {
+    delete process.env.MIGRATIONS_PEOPLE_OFF; const store = require("../../lib/store"); const kv = new Map(); const saved = [];
+    store.hasStorage = () => true; store.appendLog = async (e) => { kv.set("log", (kv.get("log") || []).concat(e.changes)); }; store.saveSchedule = async (d) => { saved.push(d); };
+    store._redis = async (...a) => { const c = a[0]; if (c === "GET") return kv.has(a[1]) ? kv.get(a[1]) : null; if (c === "SET") { kv.set(a[1], String(a[2])); return "OK"; } throw new Error("stub: " + c); };
+    const { migrationChiaraRachel } = require("../../api/data");
+    const doc0 = { version: 3, data: store.normalizeData({ staff: ["Joe", "Rachel", "Marta"], dept: { Rachel: "floor", Marta: "management" }, weeks: {} }) };
+    const d1 = await migrationChiaraRachel(doc0); const again = await migrationChiaraRachel(d1);
+    console.log("12f migration:", JSON.stringify({ staff: d1.data.staff, chiara: d1.data.dept.Chiara, rachel: d1.data.dept.Rachel, manual: d1.data.deptManual, version: d1.version, saves: saved.length, secondRunSame: again === d1 }), "| log:", JSON.stringify(kv.get("log")));
+    if (!d1.data.staff.includes("Chiara") || d1.data.dept.Chiara !== "owner" || d1.data.dept.Rachel !== "management" || !d1.data.deptManual.includes("Chiara") || !d1.data.deptManual.includes("Rachel") || d1.version !== 4 || saved.length !== 1 || again !== d1) errors.push("Chiara/Rachel migration wrong");
+  }
+
   // 13. UI
   const b = await chromium.launch();
   const phone = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); phone.on("pageerror", (e) => errors.push("phone pageerror: " + e.message));
