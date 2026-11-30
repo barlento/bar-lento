@@ -2826,7 +2826,7 @@
     var line=nDocs?t("stLine",{r:okR?"✓":"–",k:kOk,n:nDocs}):t("stLineNoDocs",{r:okR?"✓":"–"}); if(!acc.pin) line=line.replace(/^PIN ✓/,t("pinNoneShort")); return {txt:line,ok:allOk&&!!acc.pin};
   }
   var rosterQuery=""; // what the manager typed in the Staff search box (kept across the 15 s refresh)
-  function teamEmails(people){ var acc=state.accounts||{}, got=[], miss=[]; people.forEach(function(n){ if(deptOf(n)==="test") return; var a=acc[n]||{}; var e=(a.toast&&a.toast.email)||(a.rules&&a.rules.email)||""; if(e) got.push({name:n,email:e}); else miss.push(n); }); return {got:got,miss:miss}; } // Toast email first (the owner's rule), else the one they signed with
+  function teamEmails(people){ var acc=state.accounts||{}, got=[], miss=[]; people.forEach(function(n){ if(deptOf(n)==="test") return; var a=acc[n]||{}; var e=(a.toast&&a.toast.email)||(a.rules&&a.rules.email)||(state.data.emails||{})[n]||""; if(e) got.push({name:n,email:e}); else miss.push(n); }); return {got:got,miss:miss}; } // Toast email first (the owner's rule), else the one they signed with
   function renderRoster(){
     var el=$("rosterList"); if(!state.data.birthdays) state.data.birthdays={}; if(!state.data.toastMap) state.data.toastMap={};
     $("staffOverlay").querySelector(".lead").textContent=t(state.features.toast?"staffLeadToast":"staffLead");

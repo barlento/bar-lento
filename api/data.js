@@ -166,6 +166,25 @@ async function migrationChiaraRachel(doc) {
   return next;
 }
 
+// Owner 2026-11-30 ("passa a Chiara sulla sua mail tutte le istruzioni per accedere alla app; non deve essere messa su Toast"): one-time,
+// her contact email is recorded (data.emails, the last fallback for the managers' emails) and the welcome email (lib/welcome.js) goes out.
+// SET NX so two polls never send it twice; a failed send clears the flag and the next poll tries again.
+async function migrationChiaraWelcome(doc) {
+  if (!store.hasStorage() || process.env.MIGRATIONS_PEOPLE_OFF) return doc;
+  const FLAG = "barlento:migr:2026-11-30-chiara-welcome", EMAIL = "chiaratinazzi@barlentony.com";
+  if (!(doc.data.staff || []).includes("Chiara")) return doc;
+  let out = doc;
+  if (((doc.data.emails || {}).Chiara || "") !== EMAIL) {
+    const data = store.normalizeData(Object.assign({}, doc.data, { emails: Object.assign({}, doc.data.emails || {}, { Chiara: EMAIL }) }));
+    out = { version: (doc.version || 0) + 1, data, updatedAt: doc.updatedAt }; await store.saveSchedule(out);
+  }
+  const got = await store._redis("SET", FLAG, new Date().toISOString(), "NX").catch(() => null); if (!got) return out;
+  const r = await require("../lib/welcome").send("Chiara", "owner", EMAIL).catch((e) => ({ sent: false, skipped: String((e && e.message) || e).slice(0, 80) }));
+  if (!r.sent) { await store._redis("DEL", FLAG).catch(() => {}); return out; }
+  await store.appendLog({ at: new Date().toISOString(), version: out.version, changes: [`Welcome email with the access instructions sent to Chiara (${EMAIL})`] }).catch(() => {});
+  return out;
+}
+
 module.exports = async (req, res) => {
   try {
     if (req.method === "GET") {
@@ -182,7 +201,8 @@ module.exports = async (req, res) => {
       const docX = await migrationExtraLuis(docL).catch(() => docL);
       const docMA = await migrationMartaAppOnly(docX).catch(() => docX);
       const docSa = await migrationSalaried(docMA).catch(() => docMA);
-      const doc = await migrationChiaraRachel(docSa).catch(() => docSa);
+      const docCR = await migrationChiaraRachel(docSa).catch(() => docSa);
+      const doc = await migrationChiaraWelcome(docCR).catch(() => docCR);
       // Past weeks follow Toast by themselves (real clock-ins replace the plan; last 8 weeks, every 6 h).
       const doc1 = await backfill.auto(doc, doc0.updatedAt).catch(() => doc);
       // A signed-in device polling = that person has the app open: note it for the manager's live Staff list.
@@ -277,3 +297,4 @@ module.exports = async (req, res) => {
   }
 };
 module.exports.migrationChiaraRachel = migrationChiaraRachel; // for the in-process check in tools/tests/salaried.test.js
+module.exports.migrationChiaraWelcome = migrationChiaraWelcome;

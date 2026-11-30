@@ -100,6 +100,25 @@ const clearOverlays = (p) => p.evaluate(() => { document.querySelectorAll(".over
     if (!d1.data.staff.includes("Chiara") || d1.data.dept.Chiara !== "owner" || d1.data.dept.Rachel !== "management" || !d1.data.deptManual.includes("Chiara") || !d1.data.deptManual.includes("Rachel") || d1.version !== 4 || saved.length !== 1 || again !== d1) errors.push("Chiara/Rachel migration wrong");
   }
 
+  // 12g. in-process: the welcome email (Italian first, English below, no Toast needed), the one-time send to Chiara, the contact-email fallback
+  {
+    const welcome = require("../../lib/welcome"); const m = welcome.render("Chiara", "owner");
+    const okTxt = /Ciao Chiara/.test(m.text) && /Hi Chiara/.test(m.text) && /PIN di 4 cifre/.test(m.text) && /4-digit PIN/.test(m.text) && /Non devi .*essere su Toast/.test(m.text) && /View as/.test(m.text) && m.text.indexOf("Ciao Chiara") < m.text.indexOf("Hi Chiara") && /bar-lento\.vercel\.app\/welcome\.pdf/.test(m.html);
+    console.log("12g welcome render:", okTxt, "| subject:", m.subject); if (!okTxt) errors.push("welcome email text wrong");
+    const store = require("../../lib/store"), mail = require("../../lib/mail"); const kv = new Map(); const saved = []; const sent = [];
+    store.hasStorage = () => true; store.appendLog = async (e) => { kv.set("log", (kv.get("log") || []).concat(e.changes)); }; store.saveSchedule = async (d) => { saved.push(d); };
+    store._redis = async (...a) => { const c = a[0]; if (c === "GET") return kv.has(a[1]) ? kv.get(a[1]) : null; if (c === "SET") { if (a.includes("NX") && kv.has(a[1])) return null; kv.set(a[1], String(a[2])); return "OK"; } if (c === "DEL") return kv.delete(a[1]) ? 1 : 0; throw new Error("stub: " + c); };
+    mail.enabled = () => true; mail.send = async (x) => { sent.push(x); };
+    const { migrationChiaraWelcome } = require("../../api/data");
+    const doc0 = { version: 5, data: store.normalizeData({ staff: ["Joe", "Chiara"], dept: { Chiara: "owner" }, weeks: {} }) };
+    const d1 = await migrationChiaraWelcome(doc0); const d2 = await migrationChiaraWelcome(d1);
+    console.log("12g welcome send:", JSON.stringify({ email: d1.data.emails.Chiara, version: d1.version, sent: sent.map((x) => x.to), log: kv.get("log"), secondRunSends: sent.length }));
+    if (d1.data.emails.Chiara !== "chiaratinazzi@barlentony.com" || d1.version !== 6 || sent.length !== 1 || sent[0].to !== "chiaratinazzi@barlentony.com" || !/Il tuo accesso|il tuo accesso/.test(sent[0].subject) || d2 !== d1) errors.push("welcome migration wrong");
+    const toastL = require("../../lib/toast"), accounts = require("../../lib/accounts"); toastL.enabled = () => false; accounts.getRulesAck = async () => null;
+    const rec = await require("../../lib/whatsnew").recipients(d1); console.log("12g recipients fallback:", JSON.stringify(rec));
+    if (!rec.some((r) => r.name === "Chiara" && r.email === "chiaratinazzi@barlentony.com")) errors.push("contact email not used for the managers' emails");
+  }
+
   // 13. UI
   const b = await chromium.launch();
   const phone = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); phone.on("pageerror", (e) => errors.push("phone pageerror: " + e.message));
