@@ -185,6 +185,35 @@ async function migrationChiaraWelcome(doc) {
   return out;
 }
 
+// Owner 2026-12-18 ("il PIN della Andrea non va sull'app; risolvimi tu il problema"): one-time, Andrea's PIN is cleared (she creates
+// a new one at the next tap) and the duplicate "Andrea Trial Shift" (a Toast trial profile no longer active, no upcoming shifts)
+// leaves the staff exactly like a manager's Remove: upcoming shifts deleted, past weeks kept, access closed, guid ignored, former register.
+async function migrationAndreaPin(doc) {
+  if (!store.hasStorage() || process.env.MIGRATIONS_PEOPLE_OFF) return doc;
+  const FLAG = "barlento:migr:2026-12-18-andrea-pin";
+  if (!(await store._redis("SET", FLAG, new Date().toISOString(), "NX").catch(() => null))) return doc;
+  const lines = []; let out = doc;
+  if ((doc.data.staff || []).includes("Andrea")) { await accounts.resetPin("Andrea").catch(() => {}); lines.push("Staff: PIN reset for Andrea (owner's request: she creates a new one at the next tap)"); }
+  const gone = "Andrea Trial Shift";
+  if ((doc.data.staff || []).includes(gone)) {
+    const data = JSON.parse(JSON.stringify(doc.data)); const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+    const addD = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }; let shifts = 0;
+    Object.keys(data.weeks || {}).forEach((wk) => DAYS.forEach((d, i) => { if (addD(wk, i) < today) return; const before = (data.weeks[wk][d] || []).length; data.weeks[wk][d] = (data.weeks[wk][d] || []).filter((s) => s.name !== gone); shifts += before - data.weeks[wk][d].length; }));
+    const own = (data.toastMap || {})[gone] || null;
+    data.staff = data.staff.filter((n) => n !== gone); if (data.toastMap) delete data.toastMap[gone];
+    const guid = own && !data.staff.some((n) => (data.toastMap || {})[n] === own) ? own : null; // found 2026-12-18: this duplicate shares its Toast employee with the real "Andrea" — that id must stay hers (not ignored, not in the former register)
+    if (guid) data.toastIgnore = Array.from(new Set((data.toastIgnore || []).concat([guid])));
+    ["dept", "birthdays", "emails"].forEach((k) => { if (data[k]) delete data[k][gone]; });
+    ["deptManual", "appClock", "salaried", "extraHours"].forEach((k) => { if (Array.isArray(data[k])) data[k] = data[k].filter((n) => n !== gone); });
+    out = { version: (doc.version || 0) + 1, data: store.normalizeData(data), updatedAt: doc.updatedAt };
+    await store.saveSchedule(out); await store.pruneConfirmations(out.data).catch(() => {});
+    await former.note(gone, { guid, by: "owner" }).catch(() => {}); await accounts.removeAccounts([gone]).catch(() => {}); await punch.archive([gone]).catch(() => {});
+    lines.push(`Staff: removed ${gone} (duplicate trial profile, owner's request)${shifts ? ` — ${shifts} upcoming shift${shifts === 1 ? "" : "s"} deleted` : ""}`);
+  }
+  if (lines.length) await store.appendLog({ at: new Date().toISOString(), version: out.version, changes: lines }).catch(() => {});
+  return out;
+}
+
 module.exports = async (req, res) => {
   try {
     if (req.method === "GET") {
@@ -202,7 +231,8 @@ module.exports = async (req, res) => {
       const docMA = await migrationMartaAppOnly(docX).catch(() => docX);
       const docSa = await migrationSalaried(docMA).catch(() => docMA);
       const docCR = await migrationChiaraRachel(docSa).catch(() => docSa);
-      const doc = await migrationChiaraWelcome(docCR).catch(() => docCR);
+      const docCW = await migrationChiaraWelcome(docCR).catch(() => docCR);
+      const doc = await migrationAndreaPin(docCW).catch(() => docCW);
       // Past weeks follow Toast by themselves (real clock-ins replace the plan; last 8 weeks, every 6 h).
       const doc1 = await backfill.auto(doc, doc0.updatedAt).catch(() => doc);
       // A signed-in device polling = that person has the app open: note it for the manager's live Staff list.
@@ -265,7 +295,9 @@ module.exports = async (req, res) => {
       // and their Toast employee must not come back at the next sync.
       const gone = (current.data.staff || []).filter((n) => !data.staff.includes(n));
       const ignore = new Set(data.toastIgnore || []);
-      gone.forEach((n) => { const g = (current.data.toastMap || {})[n]; if (g) ignore.add(g); delete data.toastMap[n]; });
+      gone.forEach((n) => { delete data.toastMap[n]; });
+      const stillLinked = new Set(data.staff.map((n) => (data.toastMap || {})[n]).filter(Boolean)); // two names on one Toast employee (a duplicate): removing one must not ignore the employee of the other
+      gone.forEach((n) => { const g = (current.data.toastMap || {})[n]; if (g && !stillLinked.has(g)) ignore.add(g); });
       data.toastIgnore = Array.from(ignore);
       data.appClock = (data.appClock || []).filter((n) => data.staff.includes(n)); // app clock only for people still here
       data.extraHours = (data.extraHours || []).filter((n) => data.staff.includes(n));
@@ -276,7 +308,7 @@ module.exports = async (req, res) => {
       await store.removeConfirmations(resetKeys).catch(() => {});
       await store.pruneConfirmations(data).catch(() => {});
       if (gone.length) {
-        for (const n of gone) await former.note(n, { guid: (current.data.toastMap || {})[n] || null, by: "manager" }).catch(() => {});
+        for (const n of gone) { const g = (current.data.toastMap || {})[n] || null; await former.note(n, { guid: g && !stillLinked.has(g) ? g : null, by: "manager" }).catch(() => {}); }
         await accounts.removeAccounts(gone).catch(() => {}); await punch.archive(gone).catch(() => {});
       }
       if (changes.length) {
@@ -298,3 +330,4 @@ module.exports = async (req, res) => {
 };
 module.exports.migrationChiaraRachel = migrationChiaraRachel; // for the in-process check in tools/tests/salaried.test.js
 module.exports.migrationChiaraWelcome = migrationChiaraWelcome;
+module.exports.migrationAndreaPin = migrationAndreaPin;

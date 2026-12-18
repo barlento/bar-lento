@@ -1,5 +1,6 @@
 const store = require("../lib/store");
 const auth = require("../lib/auth");
+const pinreset = require("../lib/pinreset");
 const accounts = require("../lib/accounts");
 const toast = require("../lib/toast");
 const staffsync = require("../lib/staffsync");
@@ -485,6 +486,21 @@ module.exports = async (req, res) => {
       const rec = await accounts.getPinRecord(name);
       const lock = accounts.lockInfo(rec);
       return send(res, 200, { name, hasPin: Boolean(rec), locked: lock.locked, retryIn: lock.retryIn });
+    }
+    if (action === "pinReset") { // "Forgot your PIN?" → a 6-digit code to the person's own email (owner 2026-12-18)
+      if (auth.isTestName(name)) return send(res, 400, { error: "test_account" });
+      const r = await pinreset.request(doc, name);
+      if (r.error === "mail_off") return send(res, 503, r);
+      if (r.error === "no_email") return send(res, 404, r);
+      if (r.error === "too_soon" || r.error === "too_many") return send(res, 429, r);
+      return send(res, 200, r);
+    }
+    if (action === "pinResetConfirm") {
+      await new Promise((r) => setTimeout(r, 350));
+      const r = await pinreset.confirm(name, String(body.code || ""));
+      if (r.error === "wrong") return send(res, 401, r);
+      if (r.error === "expired") return send(res, 410, r);
+      return send(res, 200, r);
     }
     // Small fixed delay blunts guessing without hurting a real login.
     await new Promise((r) => setTimeout(r, 350));

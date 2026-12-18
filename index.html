@@ -1209,6 +1209,7 @@
   .swap-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-row);background:var(--surface);margin-bottom:8px;font:inherit;cursor:pointer} .swap-row .who{font-weight:600;font-size:15px} .swap-row .sub{font-size:13px;color:var(--ink-muted)} .me-cov button+button{margin-left:8px}
   #covOverlay,#swapOverlay,#calOverlay,#repOverlay{z-index:55} /* opened from My week (itself an overlay later in the DOM): they must paint above it */
   .tc-row.ghost{opacity:.6} .tc-row.ghost .nm small.ghost{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;color:var(--ink-muted)} /* a tap by mistake at the terminal: shown, never counted */
+  .pin-code{margin:0 0 10px}.pin-code .lead{margin-bottom:12px}.pin-code input{display:block;width:100%;max-width:240px;margin:0 auto 12px;height:48px;text-align:center;font-family:"IBM Plex Mono",Menlo,monospace;font-size:22px;letter-spacing:.3em;border:1px solid #E5E5EA;border-radius:10px;padding:0 12px;background:#fff;color:#1D1D1F}.pin-code input:focus{outline:none;border-color:#0071E3}.pin-code input::placeholder{font-family:Inter,-apple-system,sans-serif;font-size:15px;letter-spacing:0;color:#8E8E93}.pin-hint .linkbtn{padding:0 2px;font-size:inherit;vertical-align:baseline}
 </style>
 </head>
 <body>
@@ -1678,7 +1679,8 @@
     <div class="pin-eye"><button type="button" id="pinEye" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span id="pinEyeLbl">Show</span></button></div>
     <div class="pin-err" id="pinErr"></div>
     <div class="pin-pad" id="pinPad"></div>
-    <p class="pin-hint" id="pinHint">Digits only. If you forget it, ask the manager to reset it.</p>
+    <p class="pin-hint" id="pinHint">Digits only. <button type="button" class="linkbtn" id="pinForgot">Forgot your PIN?</button></p>
+    <div class="pin-code" id="pinCode" style="display:none"><p class="lead" id="pinCodeLead"></p><input id="pinCodeInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code" aria-label="6-digit code"><div class="actions" style="justify-content:center;flex-wrap:wrap"><button class="btn primary" id="pinCodeGo" type="button">Continue</button><button class="linkbtn" id="pinCodeAgain" type="button">Send a new code</button></div></div>
     <div class="actions" style="justify-content:center"><button class="btn" id="pinBack" type="button">← Back</button></div>
   </div>
 </div>
@@ -3676,9 +3678,32 @@
     var first=pin.name.split(/\s+/)[0];
     if(pin.mode==="create"){ $("pinTitle").textContent="Create your PIN"; $("pinLead").textContent="Choose 4 digits that only you know. You will need them on a new phone or computer."; }
     else if(pin.mode==="confirm"){ $("pinTitle").textContent="Confirm your PIN"; $("pinLead").textContent="Enter the same 4 digits again."; }
+    else if(pin.mode==="code"){ $("pinTitle").textContent="Check your email"; $("pinLead").textContent=""; }
     else { $("pinTitle").textContent="Enter your PIN"; $("pinLead").textContent="Enter your 4-digit PIN to see your shifts and hours."; }
     $("pinHint").style.display=pin.mode==="login"?"":"none";
+    var code=pin.mode==="code"; $("pinLead").style.display=code?"none":""; $("pinCode").style.display=code?"":"none"; $("pinPad").style.display=code?"none":""; $("pinDots").style.display=code?"none":""; $("pinEye").parentElement.style.display=code?"none":""; // the code step replaces the keypad (owner 2026-12-18: people reset their own PIN)
   }
+  // "Forgot your PIN?": a 6-digit code goes to the person's email; the right code clears the PIN, then the normal "Create your PIN" follows
+  async function pinForgot(){
+    if(pin.busy||!pin.name) return; pin.busy=true; $("pinErr").textContent="";
+    var r=await api("/api/me",{method:"POST",body:{action:"pinReset",name:pin.name}}); pin.busy=false;
+    if(r.ok||(r.status===429&&r.json&&r.json.error==="too_soon")){ pin.mode="code"; pin.buf=""; pinTitle(); $("pinCodeLead").textContent=(r.ok?"We emailed a 6-digit code to "+r.json.hint:"A code was already sent to "+r.json.hint+" less than 2 minutes ago")+". Enter it here to choose a new PIN. Check your spam folder too."; $("pinCodeInput").value=""; setTimeout(function(){ try{ $("pinCodeInput").focus(); }catch(e){} },60); return; }
+    if(r.status===404) $("pinErr").textContent="No email on file for this name: ask the manager to reset your PIN.";
+    else if(r.status===503) $("pinErr").textContent="Email is off right now: ask the manager to reset your PIN.";
+    else if(r.status===429) $("pinErr").textContent="Too many codes today: ask the manager to reset your PIN.";
+    else $("pinErr").textContent="Couldn't send the code. Please try again.";
+  }
+  async function pinCodeGo(){
+    var code=$("pinCodeInput").value.replace(/\D/g,""); if(code.length!==6){ $("pinErr").textContent="Enter the 6 digits from the email."; return; }
+    if(pin.busy) return; pin.busy=true; $("pinErr").textContent="";
+    var r=await api("/api/me",{method:"POST",body:{action:"pinResetConfirm",name:pin.name,code:code}}); pin.busy=false;
+    if(r.ok){ pin.mode="create"; pin.buf=""; pin.first=""; pinTitle(); pinDots(); toast("PIN cleared. Choose your new PIN.",4000); return; }
+    if(r.status===401) $("pinErr").textContent="Wrong code."+(r.json&&r.json.left?" "+r.json.left+" tr"+(r.json.left===1?"y":"ies")+" left.":"");
+    else if(r.status===410) $("pinErr").textContent="This code has expired. Send a new one.";
+    else $("pinErr").textContent="Something went wrong. Please try again.";
+  }
+  $("pinForgot").addEventListener("click",pinForgot); $("pinCodeGo").addEventListener("click",pinCodeGo); $("pinCodeAgain").addEventListener("click",pinForgot);
+  $("pinCodeInput").addEventListener("keydown",function(e){ if(e.key==="Enter") pinCodeGo(); });
   async function beginPin(name){
     $("whoOverlay").classList.remove("show");
     pin.name=name; pin.buf=""; pin.first=""; pin.busy=false; pin.mode="login";
