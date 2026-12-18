@@ -1209,7 +1209,7 @@
   .swap-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-row);background:var(--surface);margin-bottom:8px;font:inherit;cursor:pointer} .swap-row .who{font-weight:600;font-size:15px} .swap-row .sub{font-size:13px;color:var(--ink-muted)} .me-cov button+button{margin-left:8px}
   #covOverlay,#swapOverlay,#calOverlay,#repOverlay{z-index:55} /* opened from My week (itself an overlay later in the DOM): they must paint above it */
   .tc-row.ghost{opacity:.6} .tc-row.ghost .nm small.ghost{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;color:var(--ink-muted)} /* a tap by mistake at the terminal: shown, never counted */
-  .pin-code{margin:0 0 10px}.pin-code .lead{margin-bottom:12px}.pin-code input{display:block;width:100%;max-width:240px;margin:0 auto 12px;height:48px;text-align:center;font-family:"IBM Plex Mono",Menlo,monospace;font-size:22px;letter-spacing:.3em;border:1px solid #E5E5EA;border-radius:10px;padding:0 12px;background:#fff;color:#1D1D1F}.pin-code input:focus{outline:none;border-color:#0071E3}.pin-code input::placeholder{font-family:Inter,-apple-system,sans-serif;font-size:15px;letter-spacing:0;color:#8E8E93}.pin-hint .linkbtn{padding:0 2px;font-size:inherit;vertical-align:baseline}
+  .pin-code{margin:0 0 10px}.pin-code .lead{margin-bottom:12px}.pin-code input{display:block;width:100%;max-width:240px;margin:0 auto 12px;height:48px;text-align:center;font-family:"IBM Plex Mono",Menlo,monospace;font-size:22px;letter-spacing:.3em;border:1px solid #E5E5EA;border-radius:10px;padding:0 12px;background:#fff;color:#1D1D1F}.pin-code input:focus{outline:none;border-color:#0071E3}.pin-code input::placeholder{font-family:Inter,-apple-system,sans-serif;font-size:15px;letter-spacing:0;color:#8E8E93}.pin-hint{text-align:center;margin:4px 0 8px}.pin-hint .linkbtn{padding:8px 12px;font-size:15px;font-weight:500;color:#0071E3;text-decoration:none}
 </style>
 </head>
 <body>
@@ -1679,7 +1679,7 @@
     <div class="pin-eye"><button type="button" id="pinEye" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span id="pinEyeLbl">Show</span></button></div>
     <div class="pin-err" id="pinErr"></div>
     <div class="pin-pad" id="pinPad"></div>
-    <p class="pin-hint" id="pinHint">Digits only. <button type="button" class="linkbtn" id="pinForgot">Forgot your PIN?</button></p>
+    <p class="pin-hint" id="pinHint"><button type="button" class="linkbtn" id="pinForgot">Forgot your PIN?</button></p>
     <div class="pin-code" id="pinCode" style="display:none"><p class="lead" id="pinCodeLead"></p><input id="pinCodeInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code" aria-label="6-digit code"><div class="actions" style="justify-content:center;flex-wrap:wrap"><button class="btn primary" id="pinCodeGo" type="button">Continue</button><button class="linkbtn" id="pinCodeAgain" type="button">Send a new code</button></div></div>
     <div class="actions" style="justify-content:center"><button class="btn" id="pinBack" type="button">← Back</button></div>
   </div>
@@ -3731,7 +3731,7 @@
       var rc=await api("/api/me",{method:"POST",body:{action:"create",name:pin.name,pin:pin.buf}});
       pin.busy=false;
       if(rc.ok) return pinSuccess(rc.json,true);
-      if(rc.status===409){ pin.mode="login"; pinTitle(); pinShake("This name already has a PIN. Enter it, or ask the manager to reset it."); return; }
+      if(rc.status===409){ pin.mode="login"; pinTitle(); pinShake("This name already has a PIN. Enter it, or tap Forgot your PIN?"); return; }
       pinShake("Couldn't save your PIN. Please try again."); pin.mode="create"; pinTitle(); return;
     }
     pin.busy=true;
